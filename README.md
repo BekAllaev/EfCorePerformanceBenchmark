@@ -1,129 +1,129 @@
 # EfCorePerformanceBenchmark
 
-Бенчмарки производительности Entity Framework Core 11 на Microsoft SQL Server.
-Стек: .NET 11, [BenchmarkDotNet](https://benchmarkdotnet.org/), [Bogus](https://github.com/bchavez/Bogus) для фейковых данных.
+Performance benchmarks of Entity Framework Core 11 against Microsoft SQL Server.
+Stack: .NET 11, [BenchmarkDotNet](https://benchmarkdotnet.org/), and [Bogus](https://github.com/bchavez/Bogus) for fake data.
 
-## Требования
+## Requirements
 
-- .NET 11 SDK (версия закреплена в `global.json`).
-- Локальный SQL Server (Developer / Express / LocalDB).
+- .NET 11 SDK (the version is pinned in `global.json`).
+- A local SQL Server (Developer / Express / LocalDB).
 
-## Быстрый старт
+## Quick start
 
 ```bash
 cd src/EfCorePerformanceBenchmark
-dotnet run -c Release -- setup        # миграции + заполнение базы
-dotnet run -c Release -- bench        # интерактивное меню бенчмарков
+dotnet run -c Release -- setup        # apply migrations + seed the database
+dotnet run -c Release -- bench        # interactive benchmark menu
 ```
 
-Запускать всегда в `Release`, Debug-сборки BenchmarkDotNet измерять отказывается.
+Always run in `Release`: BenchmarkDotNet refuses to measure Debug builds.
 
-### Строка подключения
+### Connection string
 
-По умолчанию (`appsettings.json`):
+Default (`appsettings.json`):
 
 ```
 Server=localhost;Database=EfCorePerformanceBenchmark;Trusted_Connection=True;TrustServerCertificate=True
 ```
 
-Переопределить можно двумя способами, оба не попадают в git:
+You can override it in two ways, neither of which ends up in git:
 
-- файл `src/EfCorePerformanceBenchmark/appsettings.Local.json` (в `.gitignore`):
+- the file `src/EfCorePerformanceBenchmark/appsettings.Local.json` (listed in `.gitignore`):
   ```json
   { "ConnectionStrings": { "Default": "Server=.\\SQLEXPRESS;Database=EfCorePerformanceBenchmark;Trusted_Connection=True;TrustServerCertificate=True" } }
   ```
-- переменная окружения `ConnectionStrings__Default`.
+- the environment variable `ConnectionStrings__Default`.
 
-## Команды
+## Commands
 
-| Команда | Что делает |
+| Command | What it does |
 |---|---|
-| `migrate` | Применяет миграции EF Core (`Database.MigrateAsync`) |
-| `seed [--force]` | Генерирует данные. Если данные уже есть, пропускает. `--force` удаляет их и заливает заново |
+| `migrate` | Applies EF Core migrations (`Database.MigrateAsync`) |
+| `seed [--force]` | Generates the data. Skips if data already exists; `--force` deletes it and seeds again |
 | `setup [--force]` | `migrate` + `seed` |
-| `bench [args]` | Запускает BenchmarkDotNet, все аргументы передаются ему |
+| `bench [args]` | Runs BenchmarkDotNet; all arguments are passed through to it |
 
-Примеры для `bench`:
+`bench` examples:
 
 ```bash
-dotnet run -c Release -- bench --filter *Tracking*          # один класс
+dotnet run -c Release -- bench --filter *Tracking*          # one class
 dotnet run -c Release -- bench --filter *KeyType* *KeyInsert*
-dotnet run -c Release -- bench --filter *                   # всё подряд
-dotnet run -c Release -- bench --list tree                  # список бенчмарков
-dotnet run -c Release -- bench --filter *Paging* --job short   # быстрее, но менее точно
+dotnet run -c Release -- bench --filter *                   # everything
+dotnet run -c Release -- bench --list tree                  # list benchmarks
+dotnet run -c Release -- bench --filter *Paging* --job short   # faster, less precise
 ```
 
-Отчёты (markdown, html, csv) сохраняются в `BenchmarkDotNet.Artifacts/results/`.
+Reports (markdown, html, csv) are written to `BenchmarkDotNet.Artifacts/results/`.
 
-## Данные
+## Data
 
-Две одинаковые модели в разных таблицах, отличаются только типом ключа:
+Two identical models in separate tables; the only difference is the key type:
 
-| Таблицы | Ключ | Строк |
+| Tables | Key | Rows |
 |---|---|---|
-| `Categories` / `Products` | `int IDENTITY` | 100 / 1 000 000 |
-| `GuidCategories` / `GuidProducts` | `uniqueidentifier` (последовательный) | 100 / 1 000 000 |
+| `Categories` / `Products` | `int IDENTITY` | 100 / 1,000,000 |
+| `GuidCategories` / `GuidProducts` | `uniqueidentifier` (sequential) | 100 / 1,000,000 |
 
 Product: `Id`, `CategoryId`, `Name`, `Description`, `StockQuantity`, `DeliveredAt`, `IsOnSale`.
 
-**Почему данные не в миграции.** Миграция описывает только схему. Миллион строк в `HasData` превратил бы
-миграцию и `ModelSnapshot` в огромные C#-файлы. Сидер (`Seeding/DataSeeder.cs`) генерирует данные Bogus с
-фиксированным seed (одинаковые при каждом запуске) и пишет их через `SqlBulkCopy`, это занимает секунды.
-В обе модели записываются одни и те же строки.
+**Why the data is not in a migration.** A migration describes only the schema. A million rows in `HasData`
+would turn the migration and the `ModelSnapshot` into huge C# files. The seeder (`Seeding/DataSeeder.cs`)
+generates the data with Bogus using a fixed seed (identical on every run) and writes it with `SqlBulkCopy`,
+which takes seconds. Both models receive exactly the same rows.
 
-## Бенчмарки
+## Benchmarks
 
-| Класс | Что сравнивает |
+| Class | What it compares |
 |---|---|
-| `TrackingBenchmarks` | Tracking vs `AsNoTracking` vs `AsNoTrackingWithIdentityResolution` (10 000 строк) |
-| `LoadingBenchmarks` | `Include` vs `Include` + `AsSplitQuery` vs проекция в DTO (1 и 10 категорий) |
-| `CompiledQueryBenchmarks` | Обычный LINQ vs `EF.CompileAsyncQuery` vs `FindAsync` (одна строка по PK) |
-| `PagingBenchmarks` | `Skip/Take` (OFFSET) vs keyset (`WHERE Id > last`) на страницах 1, 1 000, 9 000 |
-| `KeyTypeBenchmarks` | int vs Guid: поиск по PK, фильтр по FK, JOIN + GROUP BY по всей таблице |
-| `KeyInsertBenchmarks` | Вставка 100 / 1 000 строк: int IDENTITY vs Guid от EF / SQL Server sequential / random / v7 |
+| `TrackingBenchmarks` | Tracking vs `AsNoTracking` vs `AsNoTrackingWithIdentityResolution` (10,000 rows) |
+| `LoadingBenchmarks` | `Include` vs `Include` + `AsSplitQuery` vs projection to a DTO (1 and 10 categories) |
+| `CompiledQueryBenchmarks` | Plain LINQ vs `EF.CompileAsyncQuery` vs `FindAsync` (one row by PK) |
+| `PagingBenchmarks` | `Skip/Take` (OFFSET) vs keyset (`WHERE Id > last`) on pages 1, 1,000 and 9,000 |
+| `KeyTypeBenchmarks` | int vs Guid: lookup by PK, filter by FK, JOIN + GROUP BY over the whole table |
+| `KeyInsertBenchmarks` | Inserting 100 / 1,000 rows: int IDENTITY vs Guid from EF / SQL Server sequential / random / v7 |
 
-### Про Guid
+### About Guids
 
-SQL Server сортирует `uniqueidentifier` по последним 6 байтам в первую очередь. Поэтому:
+SQL Server sorts `uniqueidentifier` by its last 6 bytes first. As a result:
 
-- `Guid.NewGuid()` (v4) вставляется в случайное место кластерного индекса, отсюда page splits и фрагментация;
-- `Guid.CreateVersion7()` упорядочен по времени для .NET, но **не** для SQL Server, и ведёт себя почти как случайный;
-- последовательный Guid от EF Core (`SequentialGuidValueGenerator`) и `GuidGenerators.SqlServerSequential`
-  растут в порядке SQL Server.
+- `Guid.NewGuid()` (v4) is inserted at a random position in the clustered index, which causes page splits and fragmentation;
+- `Guid.CreateVersion7()` is time-ordered for .NET but **not** for SQL Server, so it behaves almost like a random Guid;
+- EF Core's sequential Guid (`SequentialGuidValueGenerator`) and `GuidGenerators.SqlServerSequential`
+  increase in SQL Server's sort order.
 
-`KeyInsertBenchmarks` удаляет вставленные строки после каждой итерации, но фрагментация от random/v7
-остаётся. Перед повторным сравнением выполни `seed --force`.
+`KeyInsertBenchmarks` deletes the inserted rows after every iteration, but the fragmentation caused by random/v7
+Guids remains. Run `seed --force` before comparing runs again.
 
-## Структура
+## Structure
 
 ```
 src/EfCorePerformanceBenchmark/
-├── Program.cs              точка входа: migrate / seed / setup / bench
+├── Program.cs              entry point: migrate / seed / setup / bench
 ├── appsettings.json
-├── Context/                DbContext, модели, Fluent-конфигурации, строка подключения
-├── Migrations/             миграции EF Core
-├── Seeding/                Bogus-генератор, SqlBulkCopy-сидер, генераторы Guid
-└── Benchmarks/             классы с [Benchmark]
+├── Context/                DbContext, models, Fluent configurations, connection string
+├── Migrations/             EF Core migrations
+├── Seeding/                Bogus generator, SqlBulkCopy seeder, Guid generators
+└── Benchmarks/             classes with [Benchmark] methods
 ```
 
-## Миграции
+## Migrations
 
-`dotnet-ef` подключён как локальный инструмент:
+`dotnet-ef` is set up as a local tool:
 
 ```bash
 dotnet tool restore
 dotnet ef migrations add <Name> --project src/EfCorePerformanceBenchmark
 ```
 
-## Как написать свой бенчмарк
+## Writing your own benchmark
 
 ```csharp
-public class MyBenchmarks : DatabaseBenchmark      // проверка базы + [MemoryDiagnoser]
+public class MyBenchmarks : DatabaseBenchmark      // database check + [MemoryDiagnoser]
 {
     [Benchmark(Baseline = true)]
     public async Task<int> Variant1()
     {
-        await using var db = CreateContext();       // новый контекст на каждый вызов
+        await using var db = CreateContext();       // a new context per invocation
         return await db.Products.CountAsync(p => p.IsOnSale);
     }
 
@@ -132,11 +132,11 @@ public class MyBenchmarks : DatabaseBenchmark      // проверка базы 
 }
 ```
 
-Разовая подготовка данных пишется в `protected override void OnGlobalSetup()`.
+One-time data preparation goes into `protected override void OnGlobalSetup()`.
 
-## Заметки
+## Notes
 
-- BenchmarkDotNet `0.16.0-preview.2`: стабильная 0.15.8 не распознаёт рантайм .NET 11 и падает.
-  Когда выйдет стабильная 0.16, можно обновиться.
-- Бенчмарки меряют путь через сеть до SQL Server, поэтому на результаты влияют нагрузка на сервер
-  и его кэш. Для сравнения запускай на одной и той же машине, без лишней нагрузки.
+- BenchmarkDotNet `0.16.0-preview.2`: the stable 0.15.8 does not recognize the .NET 11 runtime and crashes.
+  Upgrade once a stable 0.16 is released.
+- The benchmarks measure the full round trip to SQL Server, so server load and its cache affect the results.
+  For comparisons, run on the same machine without extra load.
