@@ -491,3 +491,6 @@ BenchmarkDotNet.Artifacts/
 
 # Local connection-string overrides
 appsettings.Local.json
+
+# BenchmarkDotNet generated projects
+.bdn/
