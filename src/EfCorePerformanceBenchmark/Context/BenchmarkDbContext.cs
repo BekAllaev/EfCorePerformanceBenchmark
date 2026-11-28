@@ -9,6 +9,10 @@ public class BenchmarkDbContext(DbContextOptions<BenchmarkDbContext> options) : 
 
     public DbSet<Product> Products => Set<Product>();
 
+    public DbSet<GuidCategory> GuidCategories => Set<GuidCategory>();
+
+    public DbSet<GuidProduct> GuidProducts => Set<GuidProduct>();
+
     /// <summary>Options for the configured SQL Server database.</summary>
     public static DbContextOptions<BenchmarkDbContext> CreateOptions(string? connectionString = null) =>
         new DbContextOptionsBuilder<BenchmarkDbContext>()
